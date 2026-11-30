@@ -13,6 +13,7 @@ import com.projeto_pi.Projeto.PI.entity.AnaliseAfinidade;
 import com.projeto_pi.Projeto.PI.entity.Conexao;
 import com.projeto_pi.Projeto.PI.entity.InvestidorMentor;
 import com.projeto_pi.Projeto.PI.entity.Papel;
+import com.projeto_pi.Projeto.PI.entity.PreferenciasUsuario;
 import com.projeto_pi.Projeto.PI.entity.Startup;
 import com.projeto_pi.Projeto.PI.entity.StatusConexao;
 import com.projeto_pi.Projeto.PI.entity.StatusUsuario;
@@ -29,6 +30,7 @@ import com.projeto_pi.Projeto.PI.matching.Criterios;
 import com.projeto_pi.Projeto.PI.matching.Criterios.Faixa;
 import com.projeto_pi.Projeto.PI.matching.Formatos;
 import com.projeto_pi.Projeto.PI.matching.PreferenciasInvestidor;
+import com.projeto_pi.Projeto.PI.matching.geo.Geolocalizacao;
 import com.projeto_pi.Projeto.PI.matching.StartupResumo;
 import com.projeto_pi.Projeto.PI.matching.ia.IaProperties;
 import com.projeto_pi.Projeto.PI.matching.ia.VersaoPolitica;
@@ -70,11 +72,14 @@ public class MatchmakingService {
     private final AprendizadoService aprendizado;
     private final IaProperties ia;
     private final com.projeto_pi.Projeto.PI.repository.FotoPerfilRepository fotos;
+    private final ConfiguracoesService configuracoes;
 
     public MatchmakingService(UsuarioRepository usuarios, ConexaoRepository conexoes, StartupRepository startups,
                               AnaliseAfinidadeService analisesIa, AprendizadoService aprendizado, IaProperties ia,
-                              com.projeto_pi.Projeto.PI.repository.FotoPerfilRepository fotos) {
+                              com.projeto_pi.Projeto.PI.repository.FotoPerfilRepository fotos,
+                              ConfiguracoesService configuracoes) {
         this.fotos = fotos;
+        this.configuracoes = configuracoes;
         this.usuarios = usuarios;
         this.conexoes = conexoes;
         this.startups = startups;
@@ -85,7 +90,12 @@ public class MatchmakingService {
 
     /* =============================================================== portal do investidor */
 
-    private record Contexto(Usuario usuario, InvestidorMentor perfil, PreferenciasInvestidor preferencias) {
+    /**
+     * {@code preferencias} já com a cidade do passaporte, quando ativo. {@code pontoDeBusca} e
+     * {@code raioKm}: só entram startups a até essa distância (sem ponto de partida, não há filtro).
+     */
+    private record Contexto(Usuario usuario, InvestidorMentor perfil, PreferenciasInvestidor preferencias,
+                            Optional<Geolocalizacao.Ponto> pontoDeBusca, int raioKm) {
     }
 
     private record Pontuada(StartupResumo startup, int afinidade, boolean pendente, AnaliseAfinidade analise,
@@ -163,9 +173,21 @@ public class MatchmakingService {
 
     private List<StartupResumo> elegiveis(Contexto ctx, List<StartupResumo> aprovadas) {
         Set<Long> jaDecididas = conexoes.findStartupsJaDecididas(ctx.usuario().getId());
-        return aprovadas.stream()
+        List<StartupResumo> candidatas = aprovadas.stream()
                 .filter(startup -> !jaDecididas.contains(startup.usuarioId()))
                 .filter(startup -> Criterios.avaliar(ctx.preferencias(), startup).elegivel())
+                .toList();
+        if (ctx.pontoDeBusca().isEmpty()) {
+            return candidatas;
+        }
+        // Raio: posição da startup pelo GPS dela ou pelo centro da cidade do perfil. Sem posição conhecida, fica.
+        Map<Long, PreferenciasUsuario> contas = configuracoes.deVarios(
+                candidatas.stream().map(StartupResumo::usuarioId).toList());
+        return candidatas.stream()
+                .filter(startup -> configuracoes.posicao(startup.usuarioId(), contas.get(startup.usuarioId()),
+                                startup.cidade(), startup.uf())
+                        .map(posicao -> Geolocalizacao.distanciaKm(ctx.pontoDeBusca().get(), posicao) <= ctx.raioKm())
+                        .orElse(true))
                 .toList();
     }
 
@@ -361,12 +383,27 @@ public class MatchmakingService {
         Usuario usuario = usuarioAprovado(email, Papel.STARTUP);
         Long startupPerfilId = usuario.getStartup() == null ? null : usuario.getStartup().getId();
         List<RequestCard> pedidos = new ArrayList<>();
-        for (Conexao conexao : conexoes.findByStartup_IdAndStatusOrderByCriadaEmDesc(
-                usuario.getId(), StatusConexao.SOLICITADA)) {
+        PreferenciasUsuario conta = configuracoes.de(usuario.getId());
+        Optional<Geolocalizacao.Ponto> pontoDeBusca = configuracoes.pontoDeBusca(conta);
+        List<Conexao> solicitadas = conexoes.findByStartup_IdAndStatusOrderByCriadaEmDesc(
+                usuario.getId(), StatusConexao.SOLICITADA);
+        Map<Long, PreferenciasUsuario> contasInvestidores = pontoDeBusca.isEmpty() ? Map.of()
+                : configuracoes.deVarios(solicitadas.stream().map(c -> c.getInvestidor().getId()).toList());
+        for (Conexao conexao : solicitadas) {
             Usuario investidor = conexao.getInvestidor();
             InvestidorMentor perfil = investidor.getInvestidorMentor();
             if (investidor.getStatus() != StatusUsuario.APROVADO || perfil == null) {
                 continue;
+            }
+            // Raio da startup: investidores fora da distância escolhida não aparecem (sem posição, aparecem).
+            if (pontoDeBusca.isPresent()) {
+                boolean dentro = configuracoes.posicao(investidor.getId(), contasInvestidores.get(investidor.getId()),
+                                perfil.getCity(), perfil.getState())
+                        .map(posicao -> Geolocalizacao.distanciaKm(pontoDeBusca.get(), posicao) <= conta.raioEfetivo())
+                        .orElse(true);
+                if (!dentro) {
+                    continue;
+                }
             }
             PreferenciasInvestidor pref = PreferenciasInvestidor.de(perfil);
             String resumo = (startupPerfilId == null
@@ -489,7 +526,11 @@ public class MatchmakingService {
         if (perfil == null) {
             throw new ResponseStatusException(HttpStatus.CONFLICT, "Complete o seu perfil de investidor");
         }
-        return new Contexto(usuario, perfil, PreferenciasInvestidor.de(perfil));
+        // Passaporte: o matching passa a considerar outra cidade no lugar da do perfil.
+        PreferenciasUsuario conta = configuracoes.de(usuario.getId());
+        var local = configuracoes.localizacaoDoMatching(usuario, conta);
+        PreferenciasInvestidor pref = PreferenciasInvestidor.de(perfil).comLocalizacao(local.city(), local.state());
+        return new Contexto(usuario, perfil, pref, configuracoes.pontoDeBusca(conta), conta.raioEfetivo());
     }
 
     Usuario usuarioAprovado(String email, Papel papel) {

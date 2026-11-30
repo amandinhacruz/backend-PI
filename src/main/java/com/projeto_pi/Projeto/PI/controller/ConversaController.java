@@ -38,16 +38,17 @@ public class ConversaController {
         return service.conversas(usuario.getName());
     }
 
-    @GetMapping("/conversas/{conexaoId}/mensagens")
-    public List<ChatMessage> historico(@PathVariable Long conexaoId, Principal usuario) {
-        return service.historico(usuario.getName(), conexaoId);
+    /** {@code conversaId}: id da conexão ou "d" + id da conversa sem conexão (solicitação aceita). */
+    @GetMapping("/conversas/{conversaId}/mensagens")
+    public List<ChatMessage> historico(@PathVariable String conversaId, Principal usuario) {
+        return service.historico(usuario.getName(), conversaId);
     }
 
-    @PostMapping("/conversas/{conexaoId}/mensagens")
+    @PostMapping("/conversas/{conversaId}/mensagens")
     @ResponseStatus(HttpStatus.CREATED)
-    public ChatMessage enviar(@PathVariable Long conexaoId, @RequestBody SendMessageRequest corpo,
+    public ChatMessage enviar(@PathVariable String conversaId, @RequestBody SendMessageRequest corpo,
                               Principal usuario) {
-        return service.enviar(usuario.getName(), conexaoId, corpo == null ? null : corpo.text());
+        return service.enviar(usuario.getName(), conversaId, corpo == null ? null : corpo.text());
     }
 
     /** Convite de reunião (só o investidor da conexão). */

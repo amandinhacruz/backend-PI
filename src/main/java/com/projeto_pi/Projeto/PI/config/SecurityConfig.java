@@ -85,7 +85,8 @@ public class SecurityConfig {
                         .hasRole("STARTUP")
 
                         .requestMatchers("/conversas/**", "/reunioes/**", "/comunidades", "/comunidades/**",
-                                "/timeline", "/timeline/**", "/investidores/**")
+                                "/timeline", "/timeline/**", "/investidores/**", "/configuracoes",
+                                "/mensagens-diretas", "/mensagens-diretas/**", "/localidades/**")
                         .hasAnyRole("STARTUP", "INVESTIDOR")
 
                         .anyRequest()

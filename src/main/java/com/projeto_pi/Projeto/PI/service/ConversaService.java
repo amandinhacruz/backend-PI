@@ -7,6 +7,7 @@ import com.projeto_pi.Projeto.PI.dto.ConversaDTOs.LastMessage;
 import com.projeto_pi.Projeto.PI.dto.ConversaDTOs.Meeting;
 import com.projeto_pi.Projeto.PI.entity.Agendamento;
 import com.projeto_pi.Projeto.PI.entity.Conexao;
+import com.projeto_pi.Projeto.PI.entity.ConversaDireta;
 import com.projeto_pi.Projeto.PI.entity.InvestidorMentor;
 import com.projeto_pi.Projeto.PI.entity.Mensagem;
 import com.projeto_pi.Projeto.PI.entity.Papel;
@@ -18,6 +19,7 @@ import com.projeto_pi.Projeto.PI.entity.Usuario;
 import com.projeto_pi.Projeto.PI.matching.Formatos;
 import com.projeto_pi.Projeto.PI.repository.AgendamentoRepository;
 import com.projeto_pi.Projeto.PI.repository.ConexaoRepository;
+import com.projeto_pi.Projeto.PI.repository.ConversaDiretaRepository;
 import com.projeto_pi.Projeto.PI.repository.MensagemRepository;
 import com.projeto_pi.Projeto.PI.repository.UsuarioRepository;
 import org.springframework.http.HttpStatus;
@@ -59,11 +61,14 @@ public class ConversaService {
     private final MensagemRepository mensagens;
     private final AgendamentoRepository agendamentos;
     private final com.projeto_pi.Projeto.PI.repository.FotoPerfilRepository fotos;
+    private final ConversaDiretaRepository diretas;
 
     public ConversaService(UsuarioRepository usuarios, ConexaoRepository conexoes,
                            MensagemRepository mensagens, AgendamentoRepository agendamentos,
-                           com.projeto_pi.Projeto.PI.repository.FotoPerfilRepository fotos) {
+                           com.projeto_pi.Projeto.PI.repository.FotoPerfilRepository fotos,
+                           ConversaDiretaRepository diretas) {
         this.fotos = fotos;
+        this.diretas = diretas;
         this.usuarios = usuarios;
         this.conexoes = conexoes;
         this.mensagens = mensagens;
@@ -79,20 +84,26 @@ public class ConversaService {
                 ? conexoes.findByInvestidor_IdAndStatusOrderByRespondidaEmDesc(usuario.getId(), StatusConexao.FIRMADA)
                 : conexoes.findByStartup_IdAndStatusOrderByRespondidaEmDesc(usuario.getId(), StatusConexao.FIRMADA);
         firmadas = firmadas.stream().filter(c -> outro(c, usuario).getStatus() == StatusUsuario.APROVADO).toList();
-        if (firmadas.isEmpty()) {
+        List<ConversaDireta> aceitas = diretas.aceitasDo(usuario.getId()).stream()
+                .filter(c -> c.outro(usuario).getStatus() == StatusUsuario.APROVADO).toList();
+        if (firmadas.isEmpty() && aceitas.isEmpty()) {
             return List.of();
         }
         List<Long> ids = firmadas.stream().map(Conexao::getId).toList();
         Map<Long, Mensagem> ultimas = new HashMap<>();
-        for (Object[] linha : mensagens.findUltimas(ids)) {
-            ultimas.put((Long) linha[0], (Mensagem) linha[1]);
-        }
         Map<Long, Long> naoLidas = new HashMap<>();
-        for (Object[] linha : mensagens.contarNaoLidas(ids, usuario.getId())) {
-            naoLidas.put((Long) linha[0], ((Number) linha[1]).longValue());
+        if (!ids.isEmpty()) {
+            for (Object[] linha : mensagens.findUltimas(ids)) {
+                ultimas.put((Long) linha[0], (Mensagem) linha[1]);
+            }
+            for (Object[] linha : mensagens.contarNaoLidas(ids, usuario.getId())) {
+                naoLidas.put((Long) linha[0], ((Number) linha[1]).longValue());
+            }
         }
 
-        Set<Long> comFoto = fotos.comFoto(firmadas.stream().map(c -> outro(c, usuario).getId()).toList());
+        List<Long> contatos = new ArrayList<>(firmadas.stream().map(c -> outro(c, usuario).getId()).toList());
+        aceitas.forEach(c -> contatos.add(c.outro(usuario).getId()));
+        Set<Long> comFoto = contatos.isEmpty() ? Set.of() : fotos.comFoto(contatos);
         List<Conversation> lista = new ArrayList<>();
         for (Conexao conexao : firmadas) {
             Usuario contato = outro(conexao, usuario);
@@ -101,7 +112,7 @@ public class ConversaService {
                     Formatos.cortar(textoDaMensagem(ultima), 120), ultima.getTipo().name(), ultima.getDataEnvio(),
                     ultima.getRemetente().getId().equals(usuario.getId()));
             lista.add(new Conversation(conexao.getId().toString(), contato.getId(), nome(contato), papel(contato),
-                    resumo, naoLidas.getOrDefault(conexao.getId(), 0L), comFoto.contains(contato.getId())));
+                    resumo, naoLidas.getOrDefault(conexao.getId(), 0L), comFoto.contains(contato.getId()), "CONEXAO"));
         }
         // Conversas com mensagem mais recente primeiro; sem mensagens, pela data da conexão.
         Map<String, LocalDateTime> ordem = new HashMap<>();
@@ -110,15 +121,46 @@ public class ConversaService {
             ordem.put(conexao.getId().toString(), ultima != null ? ultima.getDataEnvio()
                     : conexao.getRespondidaEm() != null ? conexao.getRespondidaEm() : conexao.getCriadaEm());
         }
+        // Conversas aceitas de quem não é conexão (id "d" + id da conversa).
+        if (!aceitas.isEmpty()) {
+            List<Long> idsDiretas = aceitas.stream().map(ConversaDireta::getId).toList();
+            Map<Long, Mensagem> ultimasDiretas = new HashMap<>();
+            for (Object[] linha : mensagens.findUltimasDiretas(idsDiretas)) {
+                ultimasDiretas.put((Long) linha[0], (Mensagem) linha[1]);
+            }
+            Map<Long, Long> naoLidasDiretas = new HashMap<>();
+            for (Object[] linha : mensagens.contarNaoLidasDiretas(idsDiretas, usuario.getId())) {
+                naoLidasDiretas.put((Long) linha[0], ((Number) linha[1]).longValue());
+            }
+            for (ConversaDireta conversa : aceitas) {
+                Usuario contato = conversa.outro(usuario);
+                Mensagem ultima = ultimasDiretas.get(conversa.getId());
+                LastMessage resumo = ultima == null ? null : new LastMessage(
+                        Formatos.cortar(textoDaMensagem(ultima), 120), ultima.getTipo().name(), ultima.getDataEnvio(),
+                        ultima.getRemetente().getId().equals(usuario.getId()));
+                String chave = PREFIXO_DIRETA + conversa.getId();
+                lista.add(new Conversation(chave, contato.getId(), nome(contato), papel(contato), resumo,
+                        naoLidasDiretas.getOrDefault(conversa.getId(), 0L), comFoto.contains(contato.getId()), "DIRETA"));
+                ordem.put(chave, ultima != null ? ultima.getDataEnvio()
+                        : conversa.getRespondidaEm() != null ? conversa.getRespondidaEm() : conversa.getCriadaEm());
+            }
+        }
         lista.sort(Comparator.comparing((Conversation c) -> ordem.get(c.id())).reversed());
         return lista;
     }
 
     /** Histórico completo da conversa; as mensagens recebidas passam a contar como lidas. */
     @Transactional
-    public List<ChatMessage> historico(String email, Long conexaoId) {
+    public List<ChatMessage> historico(String email, String conversaId) {
         Usuario usuario = participante(email);
-        Conexao conexao = conexaoDoUsuario(usuario, conexaoId);
+        if (conversaId != null && conversaId.startsWith(PREFIXO_DIRETA)) {
+            ConversaDireta conversa = diretaAceita(usuario, conversaId);
+            mensagens.marcarComoLidasDireta(conversa.getId(), usuario.getId(), LocalDateTime.now());
+            return mensagens.findByConversaDireta_IdOrderByDataEnvioAscIdAsc(conversa.getId()).stream()
+                    .map(mensagem -> mensagem(mensagem, usuario))
+                    .toList();
+        }
+        Conexao conexao = conexaoDoUsuario(usuario, idDaConexao(conversaId));
         mensagens.marcarComoLidas(conexao.getId(), usuario.getId(), LocalDateTime.now());
         return mensagens.findByConexao_IdOrderByDataEnvioAscIdAsc(conexao.getId()).stream()
                 .map(mensagem -> mensagem(mensagem, usuario))
@@ -126,9 +168,23 @@ public class ConversaService {
     }
 
     @Transactional
-    public ChatMessage enviar(String email, Long conexaoId, String texto) {
+    public ChatMessage enviar(String email, String conversaId, String texto) {
         Usuario usuario = participante(email);
-        Conexao conexao = conexaoDoUsuario(usuario, conexaoId);
+        String limpo = textoValido(texto);
+        if (conversaId != null && conversaId.startsWith(PREFIXO_DIRETA)) {
+            ConversaDireta conversa = diretaAceita(usuario, conversaId);
+            return mensagem(registrarDireta(conversa, usuario, limpo), usuario);
+        }
+        Conexao conexao = conexaoDoUsuario(usuario, idDaConexao(conversaId));
+        Mensagem salva = registrar(conexao, usuario, TipoMensagem.TEXTO, limpo, null);
+        return mensagem(salva, usuario);
+    }
+
+    /* ============================================ conversas de quem não é conexão (apoio) */
+
+    static final String PREFIXO_DIRETA = "d";
+
+    static String textoValido(String texto) {
         String limpo = texto == null ? "" : texto.strip();
         if (limpo.isEmpty()) {
             throw erro(HttpStatus.BAD_REQUEST, "A mensagem não pode estar vazia");
@@ -136,8 +192,40 @@ public class ConversaService {
         if (limpo.length() > TEXTO_MAXIMO) {
             throw erro(HttpStatus.BAD_REQUEST, "A mensagem deve ter no máximo " + TEXTO_MAXIMO + " caracteres");
         }
-        Mensagem salva = registrar(conexao, usuario, TipoMensagem.TEXTO, limpo, null);
-        return mensagem(salva, usuario);
+        return limpo;
+    }
+
+    Mensagem registrarDireta(ConversaDireta conversa, Usuario remetente, String texto) {
+        Mensagem mensagem = new Mensagem();
+        mensagem.setConversaDireta(conversa);
+        mensagem.setRemetente(remetente);
+        mensagem.setDestinatario(conversa.outro(remetente));
+        mensagem.setTipo(TipoMensagem.TEXTO);
+        mensagem.setConteudo(texto);
+        mensagem.setDataEnvio(LocalDateTime.now());
+        return mensagens.save(mensagem);
+    }
+
+    private ConversaDireta diretaAceita(Usuario usuario, String chave) {
+        Long id;
+        try {
+            id = Long.valueOf(chave.substring(PREFIXO_DIRETA.length()));
+        } catch (NumberFormatException e) {
+            throw erro(HttpStatus.NOT_FOUND, "Conversa não encontrada");
+        }
+        return diretas.findById(id)
+                .filter(c -> c.participa(usuario))
+                .filter(c -> c.getStatus() == ConversaDireta.Status.ACEITA)
+                .filter(c -> c.outro(usuario).getStatus() == StatusUsuario.APROVADO)
+                .orElseThrow(() -> erro(HttpStatus.NOT_FOUND, "Conversa não encontrada"));
+    }
+
+    private static Long idDaConexao(String texto) {
+        try {
+            return Long.valueOf(texto == null ? "" : texto.strip());
+        } catch (NumberFormatException e) {
+            throw erro(HttpStatus.NOT_FOUND, "Conversa não encontrada");
+        }
     }
 
     /* ========================================================================= reuniões */

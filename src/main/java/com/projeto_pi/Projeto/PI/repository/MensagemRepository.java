@@ -30,4 +30,27 @@ public interface MensagemRepository extends JpaRepository<Mensagem, Long> {
             + "and m.destinatario.id = :usuarioId and m.lidaEm is null")
     int marcarComoLidas(@Param("conexaoId") Long conexaoId, @Param("usuarioId") Long usuarioId,
                         @Param("agora") LocalDateTime agora);
+
+    /* ------------------------------------------- conversas sem conexão (ConversaDireta) */
+
+    List<Mensagem> findByConversaDireta_IdOrderByDataEnvioAscIdAsc(Long conversaId);
+
+    @Query("select m.conversaDireta.id, m from Mensagem m where m.conversaDireta.id in :ids and m.id = "
+            + "(select max(m2.id) from Mensagem m2 where m2.conversaDireta.id = m.conversaDireta.id)")
+    List<Object[]> findUltimasDiretas(@Param("ids") Collection<Long> ids);
+
+    @Query("select m.conversaDireta.id, count(m) from Mensagem m where m.conversaDireta.id in :ids "
+            + "and m.destinatario.id = :usuarioId and m.lidaEm is null group by m.conversaDireta.id")
+    List<Object[]> contarNaoLidasDiretas(@Param("ids") Collection<Long> ids, @Param("usuarioId") Long usuarioId);
+
+    @Modifying(flushAutomatically = true, clearAutomatically = true)
+    @Query("update Mensagem m set m.lidaEm = :agora where m.conversaDireta.id = :conversaId "
+            + "and m.destinatario.id = :usuarioId and m.lidaEm is null")
+    int marcarComoLidasDireta(@Param("conversaId") Long conversaId, @Param("usuarioId") Long usuarioId,
+                              @Param("agora") LocalDateTime agora);
+
+    /** Primeira mensagem de cada solicitação: [conversaId, mensagem]. */
+    @Query("select m.conversaDireta.id, m from Mensagem m where m.conversaDireta.id in :ids and m.id = "
+            + "(select min(m2.id) from Mensagem m2 where m2.conversaDireta.id = m.conversaDireta.id)")
+    List<Object[]> findPrimeirasDiretas(@Param("ids") Collection<Long> ids);
 }

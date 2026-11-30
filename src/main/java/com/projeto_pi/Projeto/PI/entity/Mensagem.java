@@ -88,6 +88,13 @@ public class Mensagem {
     public Agendamento getAgendamento() { return agendamento; }
     public void setAgendamento(Agendamento value) { this.agendamento = value; }
 
+    /** Conversa sem conexão (solicitação de mensagem); nula nas conversas de conexões. */
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "conversa_direta_id")
+    private ConversaDireta conversaDireta;
+    public ConversaDireta getConversaDireta() { return conversaDireta; }
+    public void setConversaDireta(ConversaDireta value) { this.conversaDireta = value; }
+
     @Column(name = "lida_em")
     private LocalDateTime lidaEm;
     public LocalDateTime getLidaEm() { return lidaEm; }

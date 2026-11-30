@@ -31,6 +31,11 @@ public record PreferenciasInvestidor(
                 perfil.getLookingFor());
     }
 
+    /** Mesmas preferências com outra localização (passaporte). */
+    public PreferenciasInvestidor comLocalizacao(String novaCidade, String novaUf) {
+        return new PreferenciasInvestidor(segmentos, estagios, ticket, novaCidade, novaUf, sobre, carreira, busca);
+    }
+
     /** Texto livre da tese, comparado com o pitch das startups. */
     public String textoTese() {
         return Stream.of(busca, sobre, carreira, String.join(" ", segmentos))
