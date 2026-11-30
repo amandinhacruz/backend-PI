@@ -11,10 +11,13 @@ Configuração (parâmetro ou variável de ambiente):
     --dominio        VERTICE_DEMO_DOMAIN      domínio dos e-mails de demonstração (padrão: demo.vertice.local)
     --sim                                     não pergunta antes de gravar num servidor que não é local
 
+O que não for informado é perguntado no terminal (as senhas sem aparecer na tela).
+
 Sem dependências externas: só a biblioteca padrão do Python 3.9+.
 """
 import argparse
 import datetime as dt
+import getpass
 import json
 import os
 import re
@@ -26,10 +29,11 @@ import urllib.parse
 import urllib.request
 
 # Saída em UTF-8 também no terminal do Windows.
-try:
-    sys.stdout.reconfigure(encoding="utf-8")
-except (AttributeError, ValueError):
-    pass
+for _saida in (sys.stdout, sys.stderr):
+    try:
+        _saida.reconfigure(encoding="utf-8")
+    except (AttributeError, ValueError):
+        pass
 
 
 class ErroApi(RuntimeError):
@@ -134,11 +138,24 @@ def argumentos(descricao):
     parser.add_argument("--dominio", default=os.environ.get("VERTICE_DEMO_DOMAIN", "demo.vertice.local"))
     parser.add_argument("--sim", action="store_true", help="não pedir confirmação para servidor remoto")
     args = parser.parse_args()
-    faltando = [nome for nome, valor in (("--api / VERTICE_API_URL", args.api),
-                                          ("--admin-senha / VERTICE_ADMIN_PASSWORD", args.admin_senha),
-                                          ("--senha-demo / VERTICE_DEMO_PASSWORD", args.senha_demo)) if not valor]
-    if faltando:
-        parser.error("informe " + ", ".join(faltando))
+    perguntas = (("api", "VERTICE_API_URL", "URL do backend (ex.: https://vertice-api.onrender.com): ", False),
+                 ("admin_senha", "VERTICE_ADMIN_PASSWORD", f"Senha do admin ({args.admin_email}): ", True),
+                 ("senha_demo", "VERTICE_DEMO_PASSWORD", "Senha das contas de demonstração: ", True))
+    for campo, variavel, pergunta, secreta in perguntas:
+        if getattr(args, campo):
+            continue
+        if not sys.stdin.isatty():
+            parser.error(f"informe --{campo.replace('_', '-')} ou a variável {variavel}")
+        try:
+            valor = (getpass.getpass(pergunta) if secreta else input(pergunta)).strip()
+        except (EOFError, KeyboardInterrupt):
+            print()
+            valor = ""
+        if not valor:
+            parser.error(f"informe --{campo.replace('_', '-')} ou a variável {variavel}")
+        setattr(args, campo, valor)
+        # Guarda só neste processo, para os passos seguintes (popular_tudo.py) não perguntarem de novo.
+        os.environ[variavel] = valor
     return args
 
 
@@ -167,10 +184,7 @@ def slug(texto):
 
 
 def mes(n, hoje=None):
-    """'AAAA-MM' de n meses atrás (1 = mês passado)."""
+    """'AAAA-MM' de n meses atrás (1 = mês passado; negativo = meses à frente)."""
     base = (hoje or dt.date.today()).replace(day=1)
-    ano, numero = base.year, base.month - n
-    while numero <= 0:
-        numero += 12
-        ano -= 1
-    return f"{ano}-{numero:02d}"
+    total = base.year * 12 + (base.month - 1) - n
+    return f"{total // 12}-{total % 12 + 1:02d}"
