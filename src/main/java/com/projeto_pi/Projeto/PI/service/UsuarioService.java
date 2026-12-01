@@ -1,6 +1,5 @@
 package com.projeto_pi.Projeto.PI.service;
 
-import com.projeto_pi.Projeto.PI.config.PoliticaPrivacidadeConfig;
 import com.projeto_pi.Projeto.PI.dto.CadastroStartupDTO;
 import com.projeto_pi.Projeto.PI.dto.CadastroInvestidorMentorDTO;
 import com.projeto_pi.Projeto.PI.entity.*;
@@ -13,7 +12,6 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.server.ResponseStatusException;
 
-import java.time.LocalDateTime;
 
 @Service
 public class UsuarioService {
@@ -22,17 +20,20 @@ public class UsuarioService {
     private final StartupRepository startupRepository;
     private final InvestidorMentorRepository investidorMentorRepository;
     private final PasswordEncoder passwordEncoder;
+    private final TermosService termosService;
 
     public UsuarioService(
             UsuarioRepository usuarioRepository,
             StartupRepository startupRepository,
             InvestidorMentorRepository investidorMentorRepository,
-            PasswordEncoder passwordEncoder) {
+            PasswordEncoder passwordEncoder,
+            TermosService termosService) {
 
         this.usuarioRepository = usuarioRepository;
         this.startupRepository = startupRepository;
         this.investidorMentorRepository = investidorMentorRepository;
         this.passwordEncoder = passwordEncoder;
+        this.termosService = termosService;
     }
 
     @Transactional
@@ -81,9 +82,9 @@ public class UsuarioService {
         usuario.setStatus(StatusUsuario.PENDENTE);
         usuario.setStartup(startupSalva);
 
-        registrarConsentimento(usuario);
-
-        return usuarioRepository.save(usuario);
+        Usuario salvo = usuarioRepository.save(usuario);
+        termosService.registrarCadastro(salvo);
+        return salvo;
     }
 
     @Transactional
@@ -133,9 +134,9 @@ public class UsuarioService {
         usuario.setStatus(StatusUsuario.PENDENTE);
         usuario.setInvestidorMentor(perfilSalvo);
 
-        registrarConsentimento(usuario);
-
-        return usuarioRepository.save(usuario);
+        Usuario salvo = usuarioRepository.save(usuario);
+        termosService.registrarCadastro(salvo);
+        return salvo;
     }
 
     private void validarConsentimento(Boolean consentimento) {
@@ -147,15 +148,6 @@ public class UsuarioService {
                             + "a Política de Privacidade e Uso."
             );
         }
-    }
-
-    private void registrarConsentimento(Usuario usuario) {
-
-        usuario.setConsentiuEm(true);
-        usuario.setDataConsentimento(LocalDateTime.now());
-        usuario.setVersaoPoliticaConsentida(
-                PoliticaPrivacidadeConfig.VERSAO_ATUAL
-        );
     }
 
     private void verificarEmail(String email) {

@@ -22,7 +22,7 @@ public record IaProperties(
         @DefaultValue("false") boolean habilitada,
         @DefaultValue("claude-opus-5-5") String modelo,
         @DefaultValue("medium") String esforco,
-        @DefaultValue("1.1") String politicaMinima,
+        @DefaultValue("2.0") String politicaMinima,
         @DefaultValue("true") boolean assincrono,
         @DefaultValue("6") int lote,
         @DefaultValue("18") int maxPorConsulta,

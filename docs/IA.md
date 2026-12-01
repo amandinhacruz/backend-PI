@@ -35,7 +35,7 @@ Por que misturar a nota do modelo com a local: uma startup poderia escrever no p
 
 1. Crie uma chave em console.anthropic.com e defina a variável de ambiente `ANTHROPIC_API_KEY` na configuração de execução do IntelliJ. A chave não vai em arquivo do projeto.
 2. Defina `VERTICE_IA_HABILITADA=true`.
-3. Publique a versão da Política de Privacidade que trata de IA (veja abaixo). Só perfis de usuários que aceitaram a versão `VERTICE_IA_POLITICA_MINIMA` (padrão `1.1`) ou posterior são enviados.
+3. Só perfis de usuários que aceitaram a versão `VERTICE_IA_POLITICA_MINIMA` (padrão `2.0`) do Contrato de Adesão, ou posterior, são enviados. A versão 2.0 já trata de IA (cláusula 5.4).
 4. Confira em `GET /admin/ia/status` (token de admin): `disponivel: true`.
 
 | Variável | Padrão | Para quê |
@@ -43,7 +43,7 @@ Por que misturar a nota do modelo com a local: uma startup poderia escrever no p
 | `VERTICE_IA_HABILITADA` | `false` | Liga o analista generativo |
 | `VERTICE_IA_MODELO` | `claude-opus-5-5` | Modelo usado |
 | `VERTICE_IA_ESFORCO` | `medium` | Profundidade de raciocínio: low, medium, high, xhigh, max |
-| `VERTICE_IA_POLITICA_MINIMA` | `1.1` | Versão mínima da Política aceita pelos dois lados |
+| `VERTICE_IA_POLITICA_MINIMA` | `2.0` | Versão mínima do Contrato de Adesão aceita pelos dois lados |
 | `VERTICE_IA_ASSINCRONO` | `true` | Análises em segundo plano |
 
 **Custo (estimativa, preços de 11/2026).** Um lote de 6 startups usa perto de 3 mil tokens de entrada e 3 mil de saída. No Claude Opus 5.5 (US$ 4 e US$ 20 por milhão) isso dá cerca de US$ 0,07 por lote. No Claude Haiku 5.5 (US$ 0,10 e US$ 0,50) dá cerca de US$ 0,002. Como as análises ficam guardadas, o gasto acompanha o número de pares novos, não o de acessos. Para trocar, defina `VERTICE_IA_MODELO=claude-haiku-5-5`.
@@ -55,17 +55,11 @@ Por que misturar a nota do modelo com a local: uma startup poderia escrever no p
 - **O que sai do servidor:** só dados de negócio, sem identificação. Da startup: segmento, estágio, faixa de ticket, cidade/UF, resumo, problema, diferenciais, necessidades. Do investidor: segmentos, estágios, faixa de ticket, UF, "sobre", "carreira" e "busca". Nunca saem nome, e-mail, CPF/CNPJ, responsável, site, LinkedIn nem arquivos. Há teste automatizado para isso (`onlyAnonymousBusinessDataReachesTheAnalyst`).
 - **Atenção:** os campos de texto livre são escritos pelos usuários e podem conter dados pessoais digitados por eles. Vale orientar no cadastro.
 - **Decisão humana:** a IA só ordena e explica. Quem pede e quem firma a conexão é sempre uma pessoa. A explicação fica visível (art. 20 da LGPD).
-- **Desligada por padrão.** A cláusula 5.4 da Política diz que o contrato será atualizado antes de usar IA na compatibilidade. Por isso existem duas travas: o interruptor `VERTICE_IA_HABILITADA` e a versão mínima de consentimento.
+- **Desligada por padrão.** Existem duas travas: o interruptor `VERTICE_IA_HABILITADA` e a versão mínima de consentimento. A versão 2.0 do Contrato de Adesão (cláusulas 5.3, 5.4 e 17.2) prevê o uso de IA; quem ainda está na 1.0 fica com a análise local até aceitar a 2.0 (cláusula 16.4).
 
-### Proposta de texto para a Política (versão 1.1)
+### Termos (versão 2.0)
 
-É uma sugestão para a equipe e a disciplina de Governança revisarem. Não foi aplicada ao contrato.
-
-> 5.3. Compatibilidade automatizada. A plataforma mostra ao investidor apenas startups cujo segmento, estágio e faixa de ticket sejam compatíveis com o que ele declarou, e calcula uma pontuação de afinidade a partir desses dados, dos textos de perfil das duas partes, do histórico de decisões do próprio investidor e das avaliações pós-interação. A pontuação é uma sugestão: não decide nada pelo Usuário.
->
-> 5.4. Uso de inteligência artificial. Para ordenar e explicar as recomendações, a Vértice pode enviar dados de negócio dos perfis (segmento, estágio, faixa de ticket, localidade e textos descritivos), sem nome, e-mail, CPF ou CNPJ, a um serviço de inteligência artificial operado pela Anthropic, que atua como operadora e pode tratar os dados fora do Brasil (cláusula 15.2). O resultado é uma nota com justificativa, sempre revisável pelo Usuário na forma da cláusula 5.3.
-
-Para aplicar: atualizar o texto em `PoliticaPrivacidadeController`, mudar `PoliticaPrivacidadeConfig.VERSAO_ATUAL` para `"1.1"` e informar os usuários (cláusula 14.2). Cadastros novos passam a aceitar a 1.1. Contas antigas continuam com análise local até aceitarem a nova versão; ainda não existe tela de reaceite.
+O texto vigente fica em `src/main/resources/termos/contrato-adesao-v2.0.md` e é servido por `GET /politica-privacidade`. Quem aceitou a 1.0 vê o aviso de atualização no front e só volta a usar o sistema depois de aceitar a 2.0 (`POST /politica-privacidade/aceite`). Para publicar uma versão nova, veja `PoliticaPrivacidadeConfig`.
 
 ## Endpoints
 
