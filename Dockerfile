@@ -15,6 +15,8 @@ RUN ./mvnw install -DskipTests
 RUN mkdir -p target/dependency && \
     (cd target/dependency; jar -xf ../*.jar)
 
+RUN find target/dependency/BOOT-INF/classes -name "ProjetoPiApplication.class"
+
 FROM eclipse-temurin:21-jdk
 
 WORKDIR /app
